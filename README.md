@@ -11,8 +11,8 @@ Read QR codes and barcodes in your browser. **Nothing is uploaded, and nothing i
 
 ## What it does
 
-- **Reads images and the camera.** Upload, drop or paste a photo or screenshot to read its QR codes, or press **Use camera**. The camera also reads common barcodes.
-- **Handles difficult codes.** It evens out poor light, straightens bent codes and repairs damaged ones.
+- **Reads images and the camera.** Upload, drop or paste a photo or screenshot to read its QR codes, or press **Use camera**. Full-size phone photos up to 64 MP are read without freezing the page. The camera also reads common barcodes, looks closely at the middle of the picture for small codes, and offers a light where the phone allows it.
+- **Handles difficult codes.** It evens out poor light, sharpens blurred and tiny codes, straightens bent codes, and repairs damaged codes and codes cut off by the edge of the photo.
 - **Reads several codes at once** and numbers them on the image.
 - **Shows exactly what is inside**, including hidden characters and the raw bytes.
 - **Never opens anything.** Web addresses are pointed out, not turned into links, so you can check them first.
@@ -63,7 +63,7 @@ Everything follows the visitor's light or dark setting. To match a brand, change
 
 ### Security headers
 
-The Content Security Policy uses `connect-src 'self'`, so the page cannot send an image anywhere, even by mistake. It also allows the camera for this site only. If your site has its own policy, the scanner needs at least `script-src 'wasm-unsafe-eval'`, `img-src blob: data:` and `worker-src blob:`, plus `camera=(self)` in `Permissions-Policy` for "Use camera".
+The Content Security Policy uses `connect-src 'self'`, so the page cannot send an image anywhere, even by mistake. It also allows the camera for this site only. If your site has its own policy, the scanner needs at least `script-src 'wasm-unsafe-eval'`, `img-src blob: data:` and `worker-src 'self' blob:`, plus `camera=(self)` in `Permissions-Policy` for "Use camera".
 
 ## Tests
 
@@ -73,8 +73,8 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-- `npm test`: 30 decoder tests (Vitest), including hard images: bent and curved codes, photos of screens, light-on-dark codes and codes with damaged areas.
-- `npm run test:e2e`: 14 browser tests (Playwright) covering upload, paste and drop, several codes per image, damaged codes, a fake camera reading a QR code and a barcode, and a check that nothing is sent over the network. The first command installs the test browser.
+- `npm test`: 38 decoder tests (Vitest), including hard images: bent and curved codes, photos of screens, light-on-dark codes, blurred and tiny codes, codes cut off by the edge, Micro QR and rMQR, and codes with damaged areas. Two benchmarks are skipped unless asked for: `QR_BENCH=1 npx vitest run tests/unit/reader-quality.bench.test.ts` (blur, noise, compression) and `BENCH=1 npx vitest run tests/unit/geometry.bench.test.ts` (angles, mirroring, cut-off codes).
+- `npm run test:e2e`: 21 browser tests (Playwright) covering upload, paste and drop, several codes per image, damaged codes, 12 and 48 MP photos, rotated photos, HEIC files, a fake camera reading a QR code, a barcode and a small code, the camera light, and a check that nothing is sent over the network. The first command installs the test browser.
 
 ## Files
 
@@ -87,8 +87,8 @@ npm run test:e2e
 | `src/components/text/TextInspector.tsx` | Exact text, hidden-character markers, character details and raw bytes. |
 | `src/components/ui/` | Card sections, messages, switches, copy buttons, toasts and the viewfinder corners. |
 | `src/lib/zxing.ts` | Loads the WebAssembly decoder and runs it on pixels. |
-| `src/lib/reader/` | The harder reads: enhancing (`pixels.ts`), straightening (`straighten.ts`), repairing (`repair.ts`) and ordering (`order.ts`). |
-| `src/lib/image-file.ts` | Checks and decodes image files, and releases them right after. |
+| `src/lib/reader/` | The harder reads: the steps in order (`read.ts`), enhancing (`pixels.ts`), straightening (`straighten.ts`), repairing (`repair.ts`) and ordering (`order.ts`). `worker.ts` and `off-thread.ts` run them in a Web Worker so the page stays responsive. |
+| `src/lib/image-file.ts` | Checks and decodes image files (upright, large photos scaled to 4096 px), and releases them right after. |
 | `src/lib/hidden-chars.ts`, `unicode-names.ts`, `line-endings.ts` | Hidden-character detection and names. |
 
 ## License
