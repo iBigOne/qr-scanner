@@ -1,0 +1,35 @@
+{
+  "name": "qr-scanner",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "prepare-assets": "node scripts/copy-zxing-wasm.mjs",
+    "dev": "node scripts/copy-zxing-wasm.mjs && next dev",
+    "build": "node scripts/copy-zxing-wasm.mjs && next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "qrcode": "1.5.4",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "zxing-wasm": "3.1.5"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.0",
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^24.19.2",
+    "@types/pngjs": "6.0.5",
+    "@types/qrcode": "1.5.6",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "bwip-js": "4.11.4",
+    "pngjs": "5.0.0",
+    "tailwindcss": "^4",
+    "typescript": "^5",
+    "vitest": "5.0.3"
+  }
+}

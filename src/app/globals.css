@@ -1,0 +1,284 @@
+@import "tailwindcss";
+
+/*
+ * Colours. Each is light-dark(<light>, <dark>), so the scanner follows the
+ * visitor's light or dark setting. To match another brand, change the
+ * --accent group: --accent-on is the text colour on top of --accent, and
+ * --accent-ink is the accent used as text.
+ */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#ffffff, #000000);
+  --ink: light-dark(#000000, #ffffff);
+  --muted: light-dark(#4f555b, #a7abaf);
+  --line: light-dark(#d3d5d6, #2e3236);
+  --surface: var(--paper);
+  --surface-2: light-dark(#f3f4f4, #15181b);
+  --surface-3: light-dark(#e6e7e8, #23272b);
+  --border: var(--line);
+  --border-strong: light-dark(#a9abad, #4a5057);
+  --text: var(--ink);
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-on: #ffffff;
+  --accent-ink: light-dark(#1d4ed8, #93c5fd);
+  --accent-soft: light-dark(#eff6ff, #172554);
+  --focus: var(--ink);
+  --danger: light-dark(#b91c1c, #fca5a5);
+  --danger-soft: light-dark(#fef2f2, #450a0a);
+  --warn: light-dark(#7a4a00, #ffc56e);
+  --warn-soft: light-dark(#fff3dc, #36270c);
+  --ok: light-dark(#2f6b31, #93d394);
+  --ok-soft: light-dark(#e8f3e8, #15301a);
+  --info: light-dark(#564496, #bcb0f2);
+  --info-soft: light-dark(#efedf7, #231e3e);
+  --marker-bg: light-dark(#efe9fb, #2c2550);
+  --marker-text: light-dark(#3f2f80, #d6ccff);
+  --marker-ws-bg: light-dark(#e6f0ff, #16304f);
+  --marker-ws-text: light-dark(#1f4b8f, #b5d4ff);
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line-strong: var(--border-strong);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-on: var(--accent-on);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, monospace;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+@layer base {
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-weight: 700;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Viewfinder brackets around the drop target (components/ui/Viewfinder.tsx). They draw in while an image is dragged over. */
+  .viewfinder {
+    position: relative;
+    padding: 0.875rem;
+  }
+  .vf-corner {
+    position: absolute;
+    width: 1.625rem;
+    height: 1.625rem;
+    border: 0 solid var(--accent);
+    pointer-events: none;
+    transition: transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .vf-tl {
+    top: 0;
+    left: 0;
+    border-top-width: 4px;
+    border-left-width: 4px;
+    border-top-left-radius: 0.75rem;
+  }
+  .vf-tr {
+    top: 0;
+    right: 0;
+    border-top-width: 4px;
+    border-right-width: 4px;
+    border-top-right-radius: 0.75rem;
+  }
+  .vf-bl {
+    bottom: 0;
+    left: 0;
+    border-bottom-width: 4px;
+    border-left-width: 4px;
+    border-bottom-left-radius: 0.75rem;
+  }
+  .vf-br {
+    bottom: 0;
+    right: 0;
+    border-bottom-width: 4px;
+    border-right-width: 4px;
+    border-bottom-right-radius: 0.75rem;
+  }
+  .viewfinder[data-locked] .vf-tl {
+    transform: translate(0.3rem, 0.3rem);
+  }
+  .viewfinder[data-locked] .vf-tr {
+    transform: translate(-0.3rem, 0.3rem);
+  }
+  .viewfinder[data-locked] .vf-bl {
+    transform: translate(0.3rem, -0.3rem);
+  }
+  .viewfinder[data-locked] .vf-br {
+    transform: translate(-0.3rem, -0.3rem);
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .input {
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 2.5rem;
+    padding: 0.45rem 0.9rem;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 120ms, border-color 120ms, color 120ms;
+  }
+  .btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: var(--accent-on);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+  .btn-secondary {
+    background: var(--surface);
+    color: var(--text);
+    border-color: var(--border-strong);
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--surface-2);
+  }
+  .btn-sm {
+    min-height: 2rem;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.8125rem;
+  }
+
+  .callout {
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    border-left-width: 4px;
+    padding: 0.65rem 0.85rem;
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+  .callout-info {
+    background: var(--info-soft);
+    border-color: var(--info);
+  }
+  .callout-warn {
+    background: var(--warn-soft);
+    border-color: var(--warn);
+  }
+  .callout-danger {
+    background: var(--danger-soft);
+    border-color: var(--danger);
+  }
+  .callout-ok {
+    background: var(--ok-soft);
+    border-color: var(--ok);
+  }
+  .callout-neutral {
+    background: var(--surface-2);
+    border-color: var(--border-strong);
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+  }
+
+  .kbd {
+    font-family: var(--font-mono);
+    font-size: 0.8em;
+    padding: 0.05rem 0.35rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    background: var(--surface-2);
+  }
+
+  /* Hidden-character markers (components/text/TextInspector.tsx). They sit in
+     their own unselectable elements, so copying the text never picks them up. */
+  .hc-marker {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 0.72em;
+    line-height: 1.3;
+    padding: 0 0.25em;
+    margin: 0 0.06em;
+    border-radius: 3px;
+    background: var(--marker-bg);
+    color: var(--marker-text);
+    vertical-align: 0.1em;
+    user-select: none;
+    cursor: pointer;
+    border: 1px solid transparent;
+  }
+  .hc-marker-ws {
+    background: var(--marker-ws-bg);
+    color: var(--marker-ws-text);
+  }
+  .hc-marker[aria-pressed="true"],
+  .hc-char[aria-pressed="true"] {
+    border-color: var(--focus);
+    outline: 2px solid var(--focus);
+  }
+  .hc-char {
+    cursor: pointer;
+    border-radius: 2px;
+    border: 1px solid transparent;
+  }
+  .hc-char:hover {
+    background: var(--surface-3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vf-corner,
+  .btn {
+    transition: none;
+  }
+}
