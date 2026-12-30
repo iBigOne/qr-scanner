@@ -4,6 +4,7 @@ import {
   grantClipboard,
   multiQrPng,
   objectUrlStats,
+  photoJpeg,
   qrPng,
   readClipboardText,
   scenePng,
@@ -135,6 +136,60 @@ test.describe('QR reader', () => {
 
     // The clean-up and straightening run in the page: nothing is sent anywhere.
     expect(net.violations).toEqual([]);
+  });
+
+  test('reads phone-sized photos, 12 and 48 megapixels, without freezing the page', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { longTasks: number[] };
+      w.longTasks = [];
+      new PerformanceObserver((list) => list.getEntries().forEach((e) => w.longTasks.push(e.duration))).observe({ type: 'longtask' });
+    });
+    await page.goto('/');
+    for (const [width, height, size] of [
+      [4032, 3024, 200],
+      [8064, 6048, 300],
+    ]) {
+      const photo = await photoJpeg(page, `PHOTO-${width}`, { width, height, size });
+      await page.evaluate(() => ((window as unknown as { longTasks: number[] }).longTasks = []));
+      await upload(page, photo, 'IMG_0001.jpg', 'image/jpeg');
+      await expect(page.getByTestId('reader-result-1-inspector-plain')).toHaveText(`PHOTO-${width}`);
+      await expect(page.getByText(`${width} × ${height} px`)).toBeVisible();
+      await expect(page.getByTestId('reader-more')).toHaveCount(0, { timeout: 30_000 });
+      // The reading runs in a worker: the page itself is never busy for long.
+      const longest = Math.max(0, ...(await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks)));
+      expect(longest, 'longest time the page was blocked, in ms').toBeLessThan(1500);
+    }
+  });
+
+  test('turns photos upright from their EXIF orientation', async ({ page }) => {
+    await page.goto('/');
+    // Stored sideways, 800 × 600; the EXIF block says to turn it a quarter: 600 × 800 upright.
+    await upload(page, await photoJpeg(page, 'UPRIGHT-1', { width: 800, height: 600, size: 160, orientation: 6 }), 'IMG_0002.jpg', 'image/jpeg');
+    await expect(page.getByTestId('reader-result-1-inspector-plain')).toHaveText('UPRIGHT-1');
+    await expect(page.getByText('600 × 800 px')).toBeVisible();
+    const thumb = await page.getByTestId('reader-thumbnail').evaluate((c: HTMLCanvasElement) => [c.width, c.height]);
+    expect(thumb[0]).toBeLessThan(thumb[1]);
+  });
+
+  test('says what to do with a HEIC photo this browser cannot open', async ({ page }) => {
+    await page.goto('/');
+    await upload(page, Buffer.from('not a real heic photo'), 'IMG_0003.HEIC', 'image/heic');
+    await expect(page.getByTestId('reader-error')).toContainText('can’t open HEIC photos');
+    // Some systems give HEIC files no type at all: the name says what it is.
+    await upload(page, Buffer.from('not a real heic photo'), 'IMG_0004.heic', '');
+    await expect(page.getByTestId('reader-error')).toContainText('can’t open HEIC photos');
+  });
+
+  test('a new image stops the reading of the one before', async ({ page }) => {
+    await page.goto('/');
+    // No code: the reader tries every harder step on it, which takes a while.
+    await upload(page, blankPng(1200, 900));
+    await expect(page.getByTestId('reader-step')).toBeVisible();
+    await upload(page, await qrPng('SECOND-IMAGE'));
+    await expect(page.getByTestId('reader-result-1-inspector-plain')).toHaveText('SECOND-IMAGE');
+    await expect(page.getByTestId('reader-more')).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByTestId('reader-no-code')).toHaveCount(0);
+    await expect(page.getByTestId('reader-results').locator('li')).toHaveCount(1);
   });
 
   test('accepts a pasted image and a dropped image', async ({ page }) => {

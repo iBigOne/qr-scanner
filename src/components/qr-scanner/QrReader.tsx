@@ -13,8 +13,9 @@ import {
   loadImage,
 } from '@/lib/image-file';
 import { center, readingOrder } from '@/lib/reader/order';
-import { readQrCodes, type ReadSymbol } from '@/lib/reader/read';
-import { decodeImageData, preloadDecoder, type DecodedSymbol } from '@/lib/zxing';
+import { readOffThread } from '@/lib/reader/off-thread';
+import type { ReadSymbol } from '@/lib/reader/read';
+import { preloadDecoder, type DecodedSymbol } from '@/lib/zxing';
 import { CameraScan } from './CameraScan';
 import { ReaderResultCard } from './ReaderResultCard';
 
@@ -22,7 +23,8 @@ import { ReaderResultCard } from './ReaderResultCard';
  * QR code reader. The image is decoded in this page with WebAssembly: it is
  * never uploaded, stored or sent anywhere, and every temporary reference to it
  * is released as soon as the pixels have been read. When a plain read finds
- * nothing, the reader tries cleaned-up and straightened copies (lib/reader/read.ts).
+ * nothing, the reader tries cleaned-up and straightened copies (lib/reader/read.ts),
+ * in a background worker of this page so the page stays responsive (lib/reader/off-thread.ts).
  *
  * The camera (CameraScan) reads barcodes as well as QR codes, from a phone or a
  * webcam. Its frames are decoded in this page too, and the frame that held a
@@ -83,21 +85,17 @@ export function QrReader() {
         image.release();
       }
 
-      const decoded = await readQrCodes(
-        pixels,
-        (image, options) => decodeImageData(image, { formats: ['QRCode'], maxSymbols: 16, ...options }),
-        {
-          onStep: (step) => {
-            if (run === runId.current && alive.current) setStatus({ kind: 'busy', label, step });
-          },
-          onFound: (found) => {
-            if (run !== runId.current || !alive.current) return;
-            setResults(readingOrder(found));
-            setStatus({ kind: 'done', label, more: true });
-          },
-          cancelled: () => run !== runId.current || !alive.current,
+      const decoded = await readOffThread(pixels, {
+        onStep: (step) => {
+          if (run === runId.current && alive.current) setStatus({ kind: 'busy', label, step });
         },
-      );
+        onFound: (found) => {
+          if (run !== runId.current || !alive.current) return;
+          setResults(readingOrder(found));
+          setStatus({ kind: 'done', label, more: true });
+        },
+        cancelled: () => run !== runId.current || !alive.current,
+      });
       pixels = null;
       if (run !== runId.current || !alive.current) return;
 
