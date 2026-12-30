@@ -243,10 +243,16 @@ export function QrReader() {
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           {!camera && (
-            <button type="button" className="btn btn-primary" onClick={startCamera} data-testid="reader-camera">
-              <CameraIcon />
-              Use camera
-            </button>
+            <>
+              <button type="button" className="btn btn-primary" onClick={() => fileInput.current?.click()} data-testid="reader-upload">
+                <UploadIcon />
+                Upload image
+              </button>
+              <button type="button" className="btn btn-primary" onClick={startCamera} data-testid="reader-camera">
+                <CameraIcon />
+                Use camera
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -353,6 +359,14 @@ function CameraIcon() {
     <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
       <path d="M2.5 6.5h3l1.5-2h6l1.5 2h3v9h-15z" />
       <circle cx="10" cy="11" r="3" />
+    </svg>
+  );
+}
+
+function UploadIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 13V3.5M6 7.5l4-4 4 4M3.5 13v3.5h13V13" />
     </svg>
   );
 }
