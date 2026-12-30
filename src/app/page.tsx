@@ -12,6 +12,11 @@ export default function Page() {
       <div className="mt-6">
         <QrScanner />
       </div>
+      <footer className="mt-8 text-sm text-muted">
+        <a className="underline hover:text-accent-ink" href="https://github.com/iBigOne/qr-scanner" target="_blank" rel="noopener">
+          Source code on GitHub
+        </a>
+      </footer>
     </main>
   );
 }
