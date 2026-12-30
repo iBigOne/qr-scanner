@@ -6,12 +6,12 @@ Read QR codes and barcodes in your browser. **Nothing is uploaded, and nothing i
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img alt="The scanner showing an image with two QR codes, numbered 1 and 2, and the text of each one beside it" src="docs/screenshot-light.png">
+  <img alt="The scanner with its Upload image and Use camera buttons, showing an image with two QR codes, numbered 1 and 2, and the text of each one beside it" src="docs/screenshot-light.png">
 </picture>
 
 ## What it does
 
-- **Reads images and the camera.** Select, drop or paste a photo or screenshot to read its QR codes. The camera also reads common barcodes.
+- **Reads images and the camera.** Upload, drop or paste a photo or screenshot to read its QR codes, or press **Use camera**. The camera also reads common barcodes.
 - **Handles difficult codes.** It evens out poor light, straightens bent codes and repairs damaged ones.
 - **Reads several codes at once** and numbers them on the image.
 - **Shows exactly what is inside**, including hidden characters and the raw bytes.
@@ -81,7 +81,7 @@ npm run test:e2e
 | Path | What it is |
 | --- | --- |
 | `src/components/qr-scanner/QrScanner.tsx` | The component to use: the reader with its toast messages. |
-| `src/components/qr-scanner/QrReader.tsx` | Image input, paste and drop, the thumbnail with numbered markers, and the results. |
+| `src/components/qr-scanner/QrReader.tsx` | Upload button, paste and drop, the thumbnail with numbered markers, and the results. |
 | `src/components/qr-scanner/CameraScan.tsx` | Camera scanning, with camera choice and plain-language errors. |
 | `src/components/qr-scanner/ReaderResultCard.tsx` | One decoded code. |
 | `src/components/text/TextInspector.tsx` | Exact text, hidden-character markers, character details and raw bytes. |
