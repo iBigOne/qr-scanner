@@ -49,6 +49,7 @@ export const CAMERA_FORMATS: DecodableFormat[] = [
 const FORMAT_NAMES: Record<string, string> = {
   QRCode: 'QR code',
   MicroQRCode: 'Micro QR code',
+  RMQRCode: 'rMQR code',
   DataMatrix: 'Data Matrix',
   Code128: 'Code 128',
   Code39: 'Code 39',
