@@ -10,8 +10,11 @@ import { qrPng, watchCsp, watchNetwork } from './helpers';
  */
 
 /** Two cameras that both show `picture`, or a camera that fails with `failWith`. */
-async function fakeCameras(page: Page, options: { picture?: string; failWith?: string }) {
-  await page.addInitScript(({ picture, failWith }) => {
+async function fakeCameras(
+  page: Page,
+  options: { picture?: string; failWith?: string; width?: number; height?: number; torch?: boolean },
+) {
+  await page.addInitScript(({ picture, failWith, width = 960, height = 540, torch }) => {
     const devices = [
       { deviceId: 'front', kind: 'videoinput', label: 'Front camera', groupId: 'g' },
       { deviceId: 'back', kind: 'videoinput', label: 'Back camera', groupId: 'g' },
@@ -26,8 +29,8 @@ async function fakeCameras(page: Page, options: { picture?: string; failWith?: s
           calls.push(constraints);
           if (failWith) throw new DOMException('Fake camera refused', failWith);
           const canvas = document.createElement('canvas');
-          canvas.width = 960;
-          canvas.height = 540;
+          canvas.width = width;
+          canvas.height = height;
           const ctx = canvas.getContext('2d')!;
           const img = new Image();
           img.src = picture!;
@@ -45,7 +48,7 @@ async function fakeCameras(page: Page, options: { picture?: string; failWith?: s
           const id = (constraints.video as { deviceId?: { exact: string } }).deviceId?.exact ?? 'back';
           track.getSettings = () => ({ deviceId: id, width: canvas.width, height: canvas.height });
           // An autofocus webcam: records what the page asks of it.
-          track.getCapabilities = () => ({ focusMode: ['continuous', 'manual'] }) as MediaTrackCapabilities;
+          track.getCapabilities = () => ({ focusMode: ['continuous', 'manual'], ...(torch && { torch }) }) as MediaTrackCapabilities;
           track.applyConstraints = async (c) => {
             Object.assign(window, { focusAsked: c });
           };
@@ -127,6 +130,69 @@ test.describe('QR reader camera', () => {
     await expect(page.getByTestId('reader-camera-view')).toHaveCount(0);
     await expect(page.getByTestId('reader-dropzone')).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { cameraStopped?: number }).cameraStopped)).toBeGreaterThanOrEqual(2);
+  });
+
+  test('reads a small code in the middle of a large picture at full detail', async ({ page }) => {
+    // 2 pixels per module: lost once the whole 2880 × 1620 picture is scaled down to 1280 wide.
+    const qr = await qrPng('https://example.com/menu/table-12?lang=en&ref=qr-code-scan', { scale: 2 });
+    await fakeCameras(page, { picture: `data:image/png;base64,${qr.toString('base64')}`, width: 2880, height: 1620 });
+    await page.goto('/');
+    await page.getByTestId('reader-camera').click();
+    await expect(page.getByTestId('reader-results')).toContainText('table-12');
+  });
+
+  test('offers the light where the camera has one', async ({ page }) => {
+    await fakeCameras(page, { picture: BLANK, torch: true });
+    await page.goto('/');
+    await page.getByTestId('reader-camera').click();
+    const light = page.getByTestId('reader-camera-light');
+    await expect(light).toHaveText('Light on');
+    await light.click();
+    await expect(light).toHaveText('Light off');
+    await expect(light).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.evaluate(() => (window as unknown as { focusAsked: unknown }).focusAsked)).toEqual({
+      advanced: [{ torch: true }],
+    });
+  });
+
+  test('stops decoding while the tab is hidden, and restarts the picture on return', async ({ page }) => {
+    await page.addInitScript(() => {
+      let hidden = false;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+      const w = window as unknown as { setHidden: (h: boolean) => void; reads: number; plays: number };
+      w.reads = 0;
+      w.plays = 0;
+      w.setHidden = (h) => {
+        hidden = h;
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      const read = CanvasRenderingContext2D.prototype.getImageData;
+      CanvasRenderingContext2D.prototype.getImageData = function (...args) {
+        w.reads++;
+        return read.apply(this, args);
+      };
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        w.plays++;
+        return play.call(this);
+      };
+    });
+    await fakeCameras(page, { picture: BLANK });
+    await page.goto('/');
+    await page.getByTestId('reader-camera').click();
+    const count = (key: 'reads' | 'plays') => page.evaluate((k) => (window as unknown as Record<string, number>)[k], key);
+    await expect.poll(() => count('reads')).toBeGreaterThan(2);
+
+    await page.evaluate(() => (window as unknown as { setHidden: (h: boolean) => void }).setHidden(true));
+    await page.waitForTimeout(300);
+    const hiddenReads = await count('reads');
+    await page.waitForTimeout(800);
+    expect(await count('reads')).toBe(hiddenReads);
+
+    const plays = await count('plays');
+    await page.evaluate(() => (window as unknown as { setHidden: (h: boolean) => void }).setHidden(false));
+    expect(await count('plays')).toBe(plays + 1);
+    await expect.poll(() => count('reads')).toBeGreaterThan(hiddenReads);
   });
 
   test('suggests what to try when nothing is read for 10 seconds', async ({ page }) => {

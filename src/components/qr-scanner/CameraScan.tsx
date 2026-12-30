@@ -33,6 +33,9 @@ export function CameraScan({
   const [running, setRunning] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [struggling, setStruggling] = useState(false);
+  /** The phone's light: null where the camera has none the browser can switch. */
+  const [light, setLight] = useState<boolean | null>(null);
+  const track = useRef<MediaStreamTrack | undefined>(undefined);
   const found = useEffectEvent(onFound);
 
   useEffect(() => {
@@ -40,25 +43,40 @@ export function CameraScan({
     let stopped = false;
     let timer = 0;
     let hintTimer = 0;
+    let tick = 0;
     const frame = document.createElement('canvas');
+    // iOS can leave the picture paused after the tab or app was in the background.
+    const resume = () => {
+      if (!document.hidden) void video.current?.play().catch(() => {});
+    };
     const stop = () => {
       stopped = true;
       clearTimeout(timer);
       clearTimeout(hintTimer);
+      document.removeEventListener('visibilitychange', resume);
       stream?.getTracks().forEach((t) => t.stop());
     };
 
     async function scan() {
       const v = video.current;
       if (stopped || !v) return;
-      if (v.videoWidth) {
-        const scale = Math.min(1, FRAME_MAX_SIDE / Math.max(v.videoWidth, v.videoHeight));
-        frame.width = Math.round(v.videoWidth * scale);
-        frame.height = Math.round(v.videoHeight * scale);
+      // A hidden tab's camera is paused, so there is nothing new to decode.
+      if (v.videoWidth && !document.hidden) {
+        const { videoWidth: w, videoHeight: h } = v;
+        const scale = Math.min(1, FRAME_MAX_SIDE / Math.max(w, h));
+        // Every other frame of a large picture: the middle square at full size, so a small or distant code
+        // aimed at keeps all its detail instead of being scaled down with the rest of the picture.
+        const side = Math.min(w, h, FRAME_MAX_SIDE);
+        const crop = scale < 1 && tick++ % 2 === 1;
+        const [sx, sy, sw, sh, dw, dh] = crop
+          ? [Math.round((w - side) / 2), Math.round((h - side) / 2), side, side, side, side]
+          : [0, 0, w, h, Math.round(w * scale), Math.round(h * scale)];
+        if (frame.width !== dw) frame.width = dw;
+        if (frame.height !== dh) frame.height = dh;
         const ctx = frame.getContext('2d', { willReadFrequently: true });
         if (ctx) {
-          ctx.drawImage(v, 0, 0, frame.width, frame.height);
-          const symbols = await decodeImageData(ctx.getImageData(0, 0, frame.width, frame.height), {
+          ctx.drawImage(v, sx, sy, sw, sh, 0, 0, dw, dh);
+          const symbols = await decodeImageData(ctx.getImageData(0, 0, dw, dh), {
             formats: CAMERA_FORMATS,
             maxSymbols: 8,
           }).catch(() => []);
@@ -77,6 +95,7 @@ export function CameraScan({
       setRunning(false);
       setProblem(null);
       setStruggling(false);
+      setLight(null);
       if (!navigator.mediaDevices?.getUserMedia) {
         setProblem('This browser cannot use a camera here. Choose an image instead.');
         return;
@@ -96,11 +115,15 @@ export function CameraScan({
         return;
       }
       if (stopped || !video.current) return stop();
-      await autofocus(stream.getVideoTracks()[0]);
+      track.current = stream.getVideoTracks()[0];
+      await autofocus(track.current);
+      // torch is not in TypeScript's DOM types, and many browsers (often iOS ones) do not offer it.
+      if ((track.current?.getCapabilities?.() as { torch?: boolean } | undefined)?.torch) setLight(false);
       video.current.srcObject = stream;
       await video.current.play().catch(() => {});
       if (stopped) return;
       setRunning(true);
+      document.addEventListener('visibilitychange', resume);
       hintTimer = window.setTimeout(() => setStruggling(true), HINT_AFTER_MS);
       // Camera names are only given once access is allowed, so the list is read now.
       const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
@@ -141,6 +164,22 @@ export function CameraScan({
         <button type="button" className="btn btn-secondary" onClick={onClose} data-testid="reader-camera-close">
           {problem ? 'Close' : 'Stop camera'}
         </button>
+        {light !== null && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            aria-pressed={light}
+            onClick={() => {
+              const on = !light;
+              track.current
+                ?.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] })
+                .then(() => setLight(on), () => {});
+            }}
+            data-testid="reader-camera-light"
+          >
+            {light ? 'Light off' : 'Light on'}
+          </button>
+        )}
         {cameras.length > 1 && (
           <label htmlFor={pickerId} className="flex items-center gap-2 text-sm">
             Camera
