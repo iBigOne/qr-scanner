@@ -647,14 +647,15 @@ function moduleValue(gray: Gray, map: Mapping, u: number, v: number): number {
 }
 
 /**
- * Every module read through the mapping: its grey level, and the threshold
- * between dark and light.
+ * Every module read through the mapping: its grey level (with blur undone,
+ * see unblur), and the threshold between dark and light.
  */
 export function sampleModules(gray: Gray, map: Mapping, dim: number): { values: Float32Array; threshold: number } {
-  const values = new Float32Array(dim * dim);
+  const raw = new Float32Array(dim * dim);
   for (let v = 0; v < dim; v++) {
-    for (let u = 0; u < dim; u++) values[v * dim + u] = moduleValue(gray, map, u, v);
+    for (let u = 0; u < dim; u++) raw[v * dim + u] = moduleValue(gray, map, u, v);
   }
+  const values = unblur(raw, dim) ?? raw;
   // Threshold halfway between the dark and light groups (two-means).
   let t = values.reduce((s, x) => s + x, 0) / values.length;
   for (let i = 0; i < 12; i++) {
@@ -675,6 +676,75 @@ export function sampleModules(gray: Gray, map: Mapping, dim: number): { values: 
     t = (lo / nLo + hi / nHi) / 2;
   }
   return { values, threshold: t };
+}
+
+const FINDER_ORIGINS = (dim: number) => [
+  [0, 0],
+  [dim - 7, 0],
+  [0, dim - 7],
+];
+
+/** 1 for a dark module, 0 for light: in the finder patterns, their light border, and the margin outside the code. Null elsewhere. */
+function knownDark(u: number, v: number, dim: number): number | null {
+  if (u < 0 || v < 0 || u >= dim || v >= dim) return 0;
+  for (const [ou, ov] of FINDER_ORIGINS(dim)) {
+    if (u < ou - 1 || v < ov - 1 || u > ou + 7 || v > ov + 7) continue;
+    const ring = Math.max(Math.abs(u - ou - 3), Math.abs(v - ov - 3));
+    return ring === 2 || ring === 4 ? 0 : 1;
+  }
+  return null;
+}
+
+/**
+ * Blur spreads each module into its neighbours, so a light module among dark
+ * ones reads grey and may be taken for dark. How far it spreads is measured
+ * on the finder patterns, whose modules are known: each reads as a mix of
+ * itself, its four side neighbours and its four corner neighbours. That mix is
+ * then undone for every module (projected Landweber iterations). Null when the
+ * code is sharp anyway, or the finder patterns do not fit the model (as when
+ * the mapping is wrong).
+ */
+function unblur(raw: Float32Array, dim: number): Float32Array | null {
+  const mix = (f: (u: number, v: number) => number, u: number, v: number) => [
+    f(u, v),
+    f(u - 1, v) + f(u + 1, v) + f(u, v - 1) + f(u, v + 1),
+    f(u - 1, v - 1) + f(u + 1, v - 1) + f(u - 1, v + 1) + f(u + 1, v + 1),
+  ];
+  const truth = (u: number, v: number) => knownDark(u, v, dim) ?? 0;
+  const rows: number[][] = [];
+  const targets: number[] = [];
+  for (const [ou, ov] of FINDER_ORIGINS(dim)) {
+    for (let v = ov; v < ov + 7; v++) {
+      for (let u = ou; u < ou + 7; u++) {
+        rows.push([...mix(truth, u, v), 1]);
+        targets.push(raw[v * dim + u]);
+      }
+    }
+  }
+  const fit = leastSquares(rows, targets, new Array(rows.length).fill(1));
+  if (!fit) return null;
+  const [self, side, corner, paper] = fit;
+  // Dark must read darker than light, and no neighbour count for as much as the module itself.
+  if (!(self < 0) || Math.abs(side) > -self || Math.abs(corner) > -self) return null;
+  if (4 * (Math.abs(side) + Math.abs(corner)) < -0.1 * self) return null;
+
+  const blur = (x: Float32Array) => {
+    const f = (u: number, v: number) => (u < 0 || v < 0 || u >= dim || v >= dim ? 0 : x[v * dim + u]);
+    return x.map((_, k) => {
+      const [c, s, d] = mix(f, k % dim, Math.floor(k / dim));
+      return self * c + side * s + corner * d;
+    });
+  };
+  const clamp = (x: number) => Math.min(1, Math.max(0, x));
+  // A step below 2 / (largest gain)² keeps the iterations stable.
+  const step = 1 / (-self + 4 * Math.abs(side) + 4 * Math.abs(corner)) ** 2;
+  let dark = Float32Array.from(raw, (x) => clamp((x - paper) / (self + 4 * side + 4 * corner)));
+  for (let i = 0; i < 20; i++) {
+    const residual = blur(dark).map((x, k) => x + paper - raw[k]);
+    const grad = blur(residual);
+    dark = dark.map((x, k) => clamp(x - step * grad[k]));
+  }
+  return Float32Array.from(dark, (x) => 255 * (1 - x));
 }
 
 /** Draws modules as a clean black-on-white code with a quiet zone. */
