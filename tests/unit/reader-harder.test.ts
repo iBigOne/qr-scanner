@@ -9,9 +9,10 @@ import {
   fitCubic,
   fitCurved,
   regions,
+  sampleModules,
   type Control,
 } from '@/lib/reader/straighten';
-import { bent, flat, qrMatrix, renderScene, turned, wrapped, type Scene } from '../support/scenes';
+import { bent, degrade, flat, qrMatrix, renderScene, turned, wrapped, type Scene } from '../support/scenes';
 import { nodeDecode } from './support/zxing-node';
 
 /**
@@ -97,6 +98,18 @@ describe('straightening building blocks', () => {
       const truth = scene.place(u, v, dim);
       expect(Math.hypot(found.x - truth.x, found.y - truth.y)).toBeLessThan(3);
     }
+  });
+
+  it('undoes blur when sampling modules, so a light module between dark ones reads light', () => {
+    const text = 'https://example.com/asset/0042-ABCD';
+    const { dim, dark } = qrMatrix(text, 'M');
+    const scene: Scene = { width: 299, height: 299, place: flat(48, 45, dim * 7, 0.05), ink: 40, paper: 210, blur: 3 };
+    const g = stretchContrast(flattenBackground(toGray(renderScene(text, 'M', scene))));
+    const { values, threshold } = sampleModules(g, (u, v) => scene.place(u, v, dim), dim);
+    let wrong = 0;
+    for (let i = 0; i < values.length; i++) if (values[i] < threshold !== dark(i % dim, Math.floor(i / dim))) wrong++;
+    // Without undoing the blur, about 20 modules come out wrong here.
+    expect(wrong).toBe(0);
   });
 
   it('a cubic fit reproduces a cubic bend exactly, where a quadratic cannot', () => {
@@ -261,4 +274,38 @@ describe('reading codes in poor condition', () => {
     expect(found).toEqual([]);
     expect(steps).toEqual(['Evening out light and contrast']);
   }, 20_000);
+});
+
+describe('reading poor-quality photos', () => {
+  const TEXT = 'https://example.com/asset/0042-ABCD';
+  const dim = qrMatrix(TEXT, 'M').dim;
+  /** A code `module` pixels per module, slightly turned, in a photo just bigger than it. */
+  const sized = (module: number, extra: Partial<Scene> = {}): Scene => {
+    const size = dim * module;
+    const side = Math.round(size + 8 * module + 40);
+    return { width: side, height: side, place: flat((side - size) / 2, (side - size) / 2 - 3, size, 0.05), ink: 40, paper: 210, ...extra };
+  };
+
+  async function expectStraightened(scene: Scene, after?: Parameters<typeof degrade>[1]) {
+    const sharp = renderScene(TEXT, 'M', scene);
+    const image = after ? degrade(sharp, after) : sharp;
+    expect(await nodeDecode(image), 'a plain read should fail on this image').toHaveLength(0);
+    const found = await readQrCodes(image, nodeDecode);
+    expect(found.map((f) => [f.text, f.method])).toEqual([[TEXT, 'straightened']]);
+    const truth = scene.place(dim / 2, dim / 2, dim);
+    const c = center(found[0].position);
+    expect(Math.hypot(c.x - truth.x, c.y - truth.y)).toBeLessThan(0.15 * scene.width);
+  }
+
+  it('a code far away, about 1.3 pixels per module: reads after enlarging and sharpening', async () => {
+    await expectStraightened(sized(1.3));
+  }, 30_000);
+
+  it('a code far away with sensor noise: reads after enlarging and sharpening', async () => {
+    await expectStraightened(sized(1.4), { noise: 12 });
+  }, 30_000);
+
+  it('an out-of-focus code with sensor noise: reads after sharpening and undoing the blur module by module', async () => {
+    await expectStraightened(sized(7, { blur: 3 }), { noise: 15 });
+  }, 30_000);
 });

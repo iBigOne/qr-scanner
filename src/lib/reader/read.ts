@@ -9,7 +9,9 @@
  *   3. straightened  finder patterns located here, the code mapped through
  *                    a curved grid and redrawn flat (see straighten.ts), and
  *                    if need be its error correction done here, counting a
- *                    logo or unclear bytes as unknown (see repair.ts)
+ *                    logo or unclear bytes as unknown (see repair.ts); last
+ *                    from a sharpened copy (enlarged if small) for blurred
+ *                    or tiny codes
  *
  * Everything runs in this page. The copies exist only while reading and are
  * dropped as soon as it finishes.
@@ -93,7 +95,7 @@ export async function readQrCodes(image: Rgba, decode: Decoder, hooks: ReadHooks
     onFound?.(found);
     // Copied field by field: a browser ImageData keeps its size on the prototype, which spreading drops.
     rest = paintOver(rest ?? { data: new Uint8ClampedArray(image.data), width: image.width, height: image.height }, found);
-    const more = await readOnce(rest, decode, { cancelled, straightenBudget: MORE_BUDGET });
+    const more = await readOnce(rest, decode, { cancelled, straightenBudget: MORE_BUDGET }, false);
     if (!more.length) break;
     found = [...found, ...more];
   }
@@ -124,8 +126,12 @@ function paintOver(image: Rgba, symbols: ReadSymbol[]): Rgba {
   return image;
 }
 
-/** The first code or codes the steps below find, from the plain read to straightening. */
-async function readOnce(image: Rgba, decode: Decoder, hooks: ReadHooks): Promise<ReadSymbol[]> {
+/**
+ * The first code or codes the steps below find, from the plain read to
+ * straightening. `sharpened` adds a last, slow straightening pass for blurred
+ * or tiny codes; left out when looking for more codes after the first.
+ */
+async function readOnce(image: Rgba, decode: Decoder, hooks: ReadHooks, sharpened = true): Promise<ReadSymbol[]> {
   const { onStep, cancelled = () => false, straightenBudget = 5000 } = hooks;
 
   const plain = await decode(image);
@@ -170,10 +176,16 @@ async function readOnce(image: Rgba, decode: Decoder, hooks: ReadHooks): Promise
   const deadline = Date.now() + straightenBudget;
   const stop = () => cancelled() || Date.now() > deadline;
   function* attempts() {
-    for (const attempt of straightenAttempts(small.gray, stop)) yield { ...attempt, inverted: false };
+    for (const attempt of straightenAttempts(small.gray, stop)) yield { ...attempt, inverted: false, zoom: 1 };
     if (stop()) return;
     const negative = capSize(stretchContrast(flattenBackground(invert(gray))), STRAIGHTEN_MAX_SIDE).gray;
-    for (const attempt of straightenAttempts(negative, stop)) yield { ...attempt, inverted: true };
+    for (const attempt of straightenAttempts(negative, stop)) yield { ...attempt, inverted: true, zoom: 1 };
+    if (!sharpened || stop()) return;
+    // Blurred or tiny codes: the light ring in each finder pattern shows again
+    // once sharpened, and a code only a pixel or two per module once enlarged.
+    const zoom = Math.max(small.gray.width, small.gray.height) < 400 ? 3 : 1;
+    const crisp = zoom > 1 ? sharpen(resize(small.gray, zoom), 2, 2) : sharpen(small.gray, 1, 2);
+    for (const attempt of straightenAttempts(crisp, stop)) yield { ...attempt, inverted: false, zoom };
   }
   let count = 0;
   for (const attempt of attempts()) {
@@ -181,7 +193,7 @@ async function readOnce(image: Rgba, decode: Decoder, hooks: ReadHooks): Promise
     if (found.length) {
       const [topLeft, topRight, bottomRight, bottomLeft] = attempt.corners;
       const symbol = { ...found[0], isInverted: attempt.inverted, position: { topLeft, topRight, bottomRight, bottomLeft } };
-      return scaled([symbol], 'straightened', total);
+      return scaled([symbol], 'straightened', total * attempt.zoom);
     }
     if (stop()) return [];
     if (++count % 40 === 0) await pause();

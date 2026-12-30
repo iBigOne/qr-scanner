@@ -7,7 +7,7 @@
  */
 
 import QRCode from 'qrcode';
-import { smooth, toGray, type Rgba } from '@/lib/reader/pixels';
+import { bilinear, smooth, toGray, type Rgba } from '@/lib/reader/pixels';
 
 type Pt = { x: number; y: number };
 
@@ -190,4 +190,87 @@ export function wrapped(x: number, y: number, size: number, arc: number): Scene[
     x: x + (size / 2) * (1 + Math.sin((u / dim - 0.5) * arc) / half),
     y: y + (size * v) / dim,
   });
+}
+
+/**
+ * What a phone camera does to a sharp scene after the optics: motion blur
+ * (`motion` pixels long at `angle` radians), sensor noise (`noise`, Gaussian
+ * sigma in grey levels) and JPEG compression at `jpeg` quality (1-100, as
+ * 8 × 8 DCT blocks quantised with the standard luminance table).
+ */
+export function degrade(
+  image: Rgba,
+  { motion = 0, angle = 0, noise = 0, jpeg = 0 }: { motion?: number; angle?: number; noise?: number; jpeg?: number },
+  seed = 1,
+): Rgba {
+  const { width, height } = image;
+  let g = toGray(image).data.map((v) => v) as Uint8ClampedArray;
+  if (motion > 0) {
+    const steps = Math.max(2, Math.ceil(motion) * 2);
+    const out = new Uint8ClampedArray(g.length);
+    const src = { data: g, width, height };
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        let sum = 0;
+        for (let k = 0; k < steps; k++) {
+          const t = (k / (steps - 1) - 0.5) * motion;
+          sum += bilinear(src, x + t * Math.cos(angle), y + t * Math.sin(angle));
+        }
+        out[y * width + x] = sum / steps;
+      }
+    }
+    g = out;
+  }
+  if (noise > 0) {
+    const rand = random(seed);
+    for (let i = 0; i < g.length; i++) {
+      // Box-Muller.
+      const n = Math.sqrt(-2 * Math.log(rand() || 1e-9)) * Math.cos(2 * Math.PI * rand());
+      g[i] = g[i] + noise * n;
+    }
+  }
+  if (jpeg > 0) g = jpegLuma(g, width, height, jpeg);
+  const data = new Uint8ClampedArray(width * height * 4);
+  g.forEach((v, i) => {
+    data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = v;
+    data[i * 4 + 3] = 255;
+  });
+  return { data, width, height };
+}
+
+const JPEG_LUMA = [
+  16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62, 18, 22,
+  37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
+];
+
+/** JPEG's lossy step on a grey image: blockwise DCT, quantise, inverse. */
+function jpegLuma(g: Uint8ClampedArray, width: number, height: number, quality: number): Uint8ClampedArray {
+  const s = quality < 50 ? 5000 / quality : 200 - 2 * quality;
+  const q = JPEG_LUMA.map((v) => Math.max(1, Math.floor((v * s + 50) / 100)));
+  const c = (k: number) => (k === 0 ? Math.SQRT1_2 : 1);
+  const cos = Array.from({ length: 64 }, (_, i) => Math.cos(((2 * (i >> 3) + 1) * (i & 7) * Math.PI) / 16)); // [x][u]
+  const out = new Uint8ClampedArray(g.length);
+  const block = new Float64Array(64);
+  const coef = new Float64Array(64);
+  for (let by = 0; by < height; by += 8) {
+    for (let bx = 0; bx < width; bx += 8) {
+      for (let i = 0; i < 64; i++) block[i] = g[Math.min(height - 1, by + (i >> 3)) * width + Math.min(width - 1, bx + (i & 7))] - 128;
+      for (let v = 0; v < 8; v++) {
+        for (let u = 0; u < 8; u++) {
+          let sum = 0;
+          for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) sum += block[y * 8 + x] * cos[x * 8 + u] * cos[y * 8 + v];
+          const f = (c(u) * c(v) * sum) / 4;
+          coef[v * 8 + u] = Math.round(f / q[v * 8 + u]) * q[v * 8 + u];
+        }
+      }
+      for (let y = 0; y < 8 && by + y < height; y++) {
+        for (let x = 0; x < 8 && bx + x < width; x++) {
+          let sum = 0;
+          for (let v = 0; v < 8; v++) for (let u = 0; u < 8; u++) sum += c(u) * c(v) * coef[v * 8 + u] * cos[x * 8 + u] * cos[y * 8 + v];
+          out[(by + y) * width + bx + x] = sum / 4 + 128;
+        }
+      }
+    }
+  }
+  return out;
 }
