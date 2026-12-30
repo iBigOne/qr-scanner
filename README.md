@@ -90,3 +90,7 @@ npm run test:e2e
 | `src/lib/reader/` | The harder reads: enhancing (`pixels.ts`), straightening (`straighten.ts`), repairing (`repair.ts`) and ordering (`order.ts`). |
 | `src/lib/image-file.ts` | Checks and decodes image files, and releases them right after. |
 | `src/lib/hidden-chars.ts`, `unicode-names.ts`, `line-endings.ts` | Hidden-character detection and names. |
+
+## License
+
+[MIT](LICENSE)

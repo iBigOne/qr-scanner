@@ -2,6 +2,7 @@
   "name": "qr-scanner",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "prepare-assets": "node scripts/copy-zxing-wasm.mjs",
     "dev": "node scripts/copy-zxing-wasm.mjs && next dev",
