@@ -11,8 +11,10 @@ import {
   regions,
   type Control,
 } from '@/lib/reader/straighten';
+import { formatName } from '@/lib/zxing';
 import { bent, flat, qrMatrix, renderScene, turned, wrapped, type Scene } from '../support/scenes';
 import { nodeDecode } from './support/zxing-node';
+import { writeModules } from './support/zxing-writer';
 
 /**
  * The QR reader's harder attempts, on synthetic photos of codes in poor
@@ -220,6 +222,35 @@ describe('reading codes in poor condition', () => {
       'straightened',
     );
     expect(found.isInverted).toBe(true);
+  }, 30_000);
+
+  it('a code cut off by the right edge of the photo, through a finder: reads after straightening', async () => {
+    // A tenth of the code (two and a half modules) is outside the photo.
+    await expectRead({ text: 'https://example.com/g/0042', ec: 'M', scene: { width: 520, height: 520, place: flat(286, 130, 260), noise: 6 } }, 'straightened');
+  }, 30_000);
+
+  it('a blurred code cut off by the bottom edge of the photo: reads after straightening', async () => {
+    await expectRead(
+      { text: 'https://example.com/g/0042', ec: 'M', scene: { width: 520, height: 520, place: flat(130, 286, 260), noise: 6, blur: 2 } },
+      'straightened',
+    );
+  }, 30_000);
+
+  it('a code cut off through two finders, by the left edge: reads after straightening', async () => {
+    await expectRead({ text: 'https://example.com/g/0042', ec: 'M', scene: { width: 520, height: 520, place: flat(-26, 130, 260), noise: 6 } }, 'straightened');
+  }, 30_000);
+
+  it('reads Micro QR and rMQR codes, turned, and names them', async () => {
+    for (const [text, format, size] of [
+      ['M42', 'MicroQRCode', 180],
+      ['RMQR-0042', 'rMQRCode', 400],
+    ] as const) {
+      const code = await writeModules(text, format);
+      const place = turned(flat(260 - size / 2, 230, size), 0.35, 260, 260);
+      const found = await readQrCodes(renderScene(text, 'M', { width: 520, height: 520, place, code, noise: 6 }), nodeDecode);
+      expect(found.map((f) => f.text)).toEqual([text]);
+      expect(formatName(found[0].format)).toBe(format === 'MicroQRCode' ? 'Micro QR code' : 'rMQR code');
+    }
   }, 30_000);
 
   it('several codes in one photo, one of them bent: shows the easy one at once, then finds the bent one too', async () => {

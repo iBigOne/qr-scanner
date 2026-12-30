@@ -35,6 +35,10 @@ export type Scene = {
   blur?: number;
   /** Random grain amplitude. */
   noise?: number;
+  /** Something over part of the photo (a finger, a sticker): this rectangle in image pixels, at this grey level. */
+  cover?: { x: number; y: number; width: number; height: number; shade: number };
+  /** Draw this module grid instead of a QR code made from the text (a Micro QR or rMQR code, say); `place` gets its width as `dim`. */
+  code?: { width: number; height: number; dark: (u: number, v: number) => boolean };
 };
 
 export function qrMatrix(text: string, errorCorrectionLevel: 'L' | 'M' | 'Q' | 'H' = 'M') {
@@ -77,7 +81,8 @@ function locate(scene: Scene, dim: number, x: number, y: number, guess: Pt): Pt 
 }
 
 export function renderScene(text: string, errorCorrectionLevel: 'L' | 'M' | 'Q' | 'H', scene: Scene, seed = 1): Rgba {
-  const { dim, dark } = qrMatrix(text, errorCorrectionLevel);
+  const { dim, dark } = scene.code ? { dim: scene.code.width, dark: scene.code.dark } : qrMatrix(text, errorCorrectionLevel);
+  const dimV = scene.code?.height ?? dim;
   const { width, height, ink = 20, paper = 235, noise = 0, clutter = 0, logo } = scene;
   const rand = random(seed);
   const data = new Uint8ClampedArray(width * height * 4);
@@ -99,9 +104,9 @@ export function renderScene(text: string, errorCorrectionLevel: 'L' | 'M' | 'Q' 
           rowGuess = m;
           const u = Math.floor(scene.mirror ? dim - m.x : m.x);
           const v = Math.floor(m.y);
-          const inside = u >= 0 && v >= 0 && u < dim && v < dim;
-          isDark = inside ? dark(u, v) : u >= -clutter && v >= -clutter && u < dim + clutter && v < dim + clutter && hash(u, v) < 0.45;
-          if (logo && Math.hypot(m.x - dim / 2, m.y - dim / 2) < logo.radius) {
+          const inside = u >= 0 && v >= 0 && u < dim && v < dimV;
+          isDark = inside ? dark(u, v) : u >= -clutter && v >= -clutter && u < dim + clutter && v < dimV + clutter && hash(u, v) < 0.45;
+          if (logo && Math.hypot(m.x - dim / 2, m.y - dimV / 2) < logo.radius) {
             sum += logo.shade;
             continue;
           }
@@ -115,6 +120,8 @@ export function renderScene(text: string, errorCorrectionLevel: 'L' | 'M' | 'Q' 
         const near = (list: number[] | undefined, at: number) => list?.some((l) => Math.abs(at - l) < lines.width / 2);
         if (near(lines.x, x) || near(lines.y, y)) value *= lines.shade;
       }
+      const cover = scene.cover;
+      if (cover && x >= cover.x && x < cover.x + cover.width && y >= cover.y && y < cover.y + cover.height) value = cover.shade;
       value *= scene.light ? scene.light(x, y) : 1;
       if (scene.wash) value += (255 - value) * scene.wash(x, y);
       value += noise * (rand() * 2 - 1);
@@ -190,4 +197,32 @@ export function wrapped(x: number, y: number, size: number, arc: number): Scene[
     x: x + (size / 2) * (1 + Math.sin((u / dim - 0.5) * arc) / half),
     y: y + (size * v) / dim,
   });
+}
+
+/**
+ * A flat code seen at an angle: its corners (top-left, top-right, bottom-right,
+ * bottom-left, for the code's square `dim` × `dim` modules) land at these points.
+ */
+export function tilted(corners: [Pt, Pt, Pt, Pt]): Scene['place'] {
+  // The square-to-quadrilateral homography (Heckbert).
+  const [p0, p1, p2, p3] = corners;
+  const sx = p0.x - p1.x + p2.x - p3.x;
+  const sy = p0.y - p1.y + p2.y - p3.y;
+  const dx1 = p1.x - p2.x;
+  const dx2 = p3.x - p2.x;
+  const dy1 = p1.y - p2.y;
+  const dy2 = p3.y - p2.y;
+  const det = dx1 * dy2 - dx2 * dy1;
+  const g = (sx * dy2 - dx2 * sy) / det;
+  const h = (dx1 * sy - sx * dy1) / det;
+  const a = p1.x - p0.x + g * p1.x;
+  const b = p3.x - p0.x + h * p3.x;
+  const d = p1.y - p0.y + g * p1.y;
+  const e = p3.y - p0.y + h * p3.y;
+  return (u, v, dim) => {
+    const s = u / dim;
+    const t = v / dim;
+    const w = g * s + h * t + 1;
+    return { x: (a * s + b * t + p0.x) / w, y: (d * s + e * t + p0.y) / w };
+  };
 }

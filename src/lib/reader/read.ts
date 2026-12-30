@@ -124,6 +124,14 @@ function paintOver(image: Rgba, symbols: ReadSymbol[]): Rgba {
   return image;
 }
 
+/** A copy with a white border `margin` pixels wide all round. */
+function padded(gray: Gray, margin: number): Gray {
+  const width = gray.width + 2 * margin;
+  const data = new Uint8ClampedArray(width * (gray.height + 2 * margin)).fill(255);
+  for (let y = 0; y < gray.height; y++) data.set(gray.data.subarray(y * gray.width, (y + 1) * gray.width), (y + margin) * width + margin);
+  return { data, width, height: gray.height + 2 * margin };
+}
+
 /** The first code or codes the steps below find, from the plain read to straightening. */
 async function readOnce(image: Rgba, decode: Decoder, hooks: ReadHooks): Promise<ReadSymbol[]> {
   const { onStep, cancelled = () => false, straightenBudget = 5000 } = hooks;
@@ -165,21 +173,24 @@ async function readOnce(image: Rgba, decode: Decoder, hooks: ReadHooks): Promise
   if (cancelled()) return [];
   onStep?.(STEP_STRAIGHTEN);
   await pause();
+  // On a thin white margin: a finder cut by the photo's edge then no longer
+  // touches it, and is found as a dark square in a light ring open on that side.
   const small = capSize(evened(), STRAIGHTEN_MAX_SIDE);
+  const margin = 8;
   const total = scale * small.scale;
   const deadline = Date.now() + straightenBudget;
   const stop = () => cancelled() || Date.now() > deadline;
   function* attempts() {
-    for (const attempt of straightenAttempts(small.gray, stop)) yield { ...attempt, inverted: false };
+    for (const attempt of straightenAttempts(padded(small.gray, margin), stop)) yield { ...attempt, inverted: false };
     if (stop()) return;
     const negative = capSize(stretchContrast(flattenBackground(invert(gray))), STRAIGHTEN_MAX_SIDE).gray;
-    for (const attempt of straightenAttempts(negative, stop)) yield { ...attempt, inverted: true };
+    for (const attempt of straightenAttempts(padded(negative, margin), stop)) yield { ...attempt, inverted: true };
   }
   let count = 0;
   for (const attempt of attempts()) {
     const found = await decode(attempt.image, { pure: true, quick: true, tryHarder: false, maxSymbols: 1 });
     if (found.length) {
-      const [topLeft, topRight, bottomRight, bottomLeft] = attempt.corners;
+      const [topLeft, topRight, bottomRight, bottomLeft] = attempt.corners.map((p) => ({ x: p.x - margin, y: p.y - margin }));
       const symbol = { ...found[0], isInverted: attempt.inverted, position: { topLeft, topRight, bottomRight, bottomLeft } };
       return scaled([symbol], 'straightened', total);
     }
