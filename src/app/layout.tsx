@@ -9,7 +9,15 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full">
+        {/* Brave on iPhone reopened the page scrolled down, hiding the top: always start at the top. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: "history.scrollRestoration='manual';addEventListener('pageshow',function(){scrollTo(0,0)});",
+          }}
+        />
+        {children}
+      </body>
     </html>
   );
 }
