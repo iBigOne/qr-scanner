@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Callout } from '@/components/ui/controls';
 import { Viewfinder } from '@/components/ui/Viewfinder';
 import { CAMERA_FORMATS, decodeImageData, type DecodedSymbol } from '@/lib/zxing';
@@ -14,7 +14,7 @@ const HINT_AFTER_MS = 10_000;
 
 /**
  * Reads QR codes and barcodes from a live camera: the phone's back camera, or
- * a webcam, with a choice when there is more than one. Frames are decoded in
+ * the webcam the browser picks. Frames are decoded in
  * this page and nothing is recorded or sent. The first frame holding a code is
  * handed to `onFound`, and the camera is switched off.
  */
@@ -26,10 +26,6 @@ export function CameraScan({
   onClose: () => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
-  const pickerId = useId();
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [cameras, setCameras] = useState<{ id: string; label: string }[]>([]);
-  const [current, setCurrent] = useState('');
   const [running, setRunning] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [struggling, setStruggling] = useState(false);
@@ -104,8 +100,8 @@ export function CameraScan({
         stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
-            // A chosen camera keeps the full-size picture; asked for by id alone, browsers often give 640 × 480.
-            ...(chosen ? { deviceId: { exact: chosen } } : { facingMode: { ideal: 'environment' } }),
+            // The back camera where there is one; the phone picks which of its lenses.
+            facingMode: { ideal: 'environment' },
             width: { ideal: 1920 },
             height: { ideal: 1080 },
           },
@@ -125,18 +121,12 @@ export function CameraScan({
       setRunning(true);
       document.addEventListener('visibilitychange', resume);
       hintTimer = window.setTimeout(() => setStruggling(true), HINT_AFTER_MS);
-      // Camera names are only given once access is allowed, so the list is read now.
-      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
-      if (stopped) return;
-      const inputs = devices.filter((d) => d.kind === 'videoinput' && d.deviceId);
-      setCameras(inputs.map((d, i) => ({ id: d.deviceId, label: d.label || `Camera ${i + 1}` })));
-      setCurrent(stream.getVideoTracks()[0]?.getSettings().deviceId ?? '');
       void scan();
     }
 
     void start();
     return stop;
-  }, [chosen]);
+  }, []);
 
   return (
     <div className="space-y-3" data-testid="reader-camera-view">
@@ -157,48 +147,32 @@ export function CameraScan({
             {!running && (
               <p className="absolute inset-0 grid place-items-center text-sm text-white">Starting the camera…</p>
             )}
+            {light !== null && (
+              <button
+                type="button"
+                className={`absolute right-3 top-3 grid size-11 place-items-center rounded-full shadow-lg ring-1 backdrop-blur transition-colors ${
+                  light ? 'bg-white text-black ring-black/15' : 'bg-black/50 text-white ring-white/25 hover:bg-black/70'
+                }`}
+                aria-label="Light"
+                aria-pressed={light}
+                title={light ? 'Turn the light off' : 'Turn the light on'}
+                onClick={() => {
+                  const on = !light;
+                  track.current
+                    ?.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] })
+                    .then(() => setLight(on), () => {});
+                }}
+                data-testid="reader-camera-light"
+              >
+                <LightIcon on={light} />
+              </button>
+            )}
           </div>
         </Viewfinder>
       )}
-      <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-        <button type="button" className="btn btn-secondary" onClick={onClose} data-testid="reader-camera-close">
-          {problem ? 'Close' : 'Stop camera'}
-        </button>
-        {light !== null && (
-          <button
-            type="button"
-            className="btn btn-secondary"
-            aria-pressed={light}
-            onClick={() => {
-              const on = !light;
-              track.current
-                ?.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] })
-                .then(() => setLight(on), () => {});
-            }}
-            data-testid="reader-camera-light"
-          >
-            {light ? 'Light off' : 'Light on'}
-          </button>
-        )}
-        {cameras.length > 1 && (
-          <label htmlFor={pickerId} className="flex items-center gap-2 text-sm">
-            Camera
-            <select
-              id={pickerId}
-              className="input"
-              value={current}
-              onChange={(e) => setChosen(e.target.value)}
-              data-testid="reader-camera-picker"
-            >
-              {cameras.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </div>
+      <button type="button" className="btn btn-secondary" onClick={onClose} data-testid="reader-camera-close">
+        {problem ? 'Close' : 'Stop camera'}
+      </button>
       {!problem && (
         <p className="text-[0.8125rem] text-muted" role="status">
           Point the camera at a QR code or barcode and hold it steady.
@@ -207,10 +181,20 @@ export function CameraScan({
       {struggling && !problem && (
         <Callout tone="warn" title="Nothing read yet" testId="reader-camera-hint">
           Too blurry? Hold the code further away: most webcams can’t focus closer than about 30–50 cm. A bigger code
-          helps too. If there’s a Camera menu, check the right camera is picked.
+          helps too.
         </Callout>
       )}
     </div>
+  );
+}
+
+/** A flashlight, drawn like the camera and upload icons. */
+function LightIcon({ on }: { on: boolean }) {
+  return (
+    <svg viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 2.5h8v3l-2 3v9H8v-9l-2-3z" fill={on ? 'currentColor' : 'none'} />
+      <path d="M6 5.5h8M10 11v2" stroke={on ? 'white' : 'currentColor'} />
+    </svg>
   );
 }
 

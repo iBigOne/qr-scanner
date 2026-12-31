@@ -82,7 +82,7 @@ npm run test:e2e
 | --- | --- |
 | `src/components/qr-scanner/QrScanner.tsx` | The component to use: the reader with its toast messages. |
 | `src/components/qr-scanner/QrReader.tsx` | Upload button, paste and drop, the thumbnail with numbered markers, and the results. |
-| `src/components/qr-scanner/CameraScan.tsx` | Camera scanning, with camera choice and plain-language errors. |
+| `src/components/qr-scanner/CameraScan.tsx` | Camera scanning from the back camera, with the light button and plain-language errors. |
 | `src/components/qr-scanner/ReaderResultCard.tsx` | One decoded code. |
 | `src/components/text/TextInspector.tsx` | Exact text, hidden-character markers, character details and raw bytes. |
 | `src/components/ui/` | Card sections, messages, switches, copy buttons, toasts and the viewfinder corners. |

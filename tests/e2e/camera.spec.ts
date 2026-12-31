@@ -107,21 +107,16 @@ test.describe('QR reader camera', () => {
     expect(csp).toEqual([]);
   });
 
-  test('offers a choice when there are several cameras, and Stop camera switches it off', async ({ page }) => {
+  test('lets the phone pick its back camera, with no camera menu, and Stop camera switches it off', async ({ page }) => {
     await fakeCameras(page, { picture: BLANK });
     await page.goto('/');
     await page.getByTestId('reader-camera').click();
+    await expect(page.getByRole('button', { name: 'Stop camera' })).toBeVisible();
 
-    const picker = page.getByTestId('reader-camera-picker');
-    await expect(picker).toHaveValue('back');
-    await picker.selectOption({ label: 'Front camera' });
-    await expect(picker).toHaveValue('front');
-    const last = await page.evaluate(() => {
-      const calls = (window as unknown as { cameraCalls: MediaStreamConstraints[] }).cameraCalls;
-      return calls[calls.length - 1];
-    });
-    // A camera chosen from the menu still gets the full-size picture, and is asked to autofocus.
-    expect(last.video).toEqual({ deviceId: { exact: 'front' }, width: { ideal: 1920 }, height: { ideal: 1080 } });
+    await expect(page.getByRole('combobox')).toHaveCount(0);
+    const last = await page.evaluate(() => (window as unknown as { cameraCalls: MediaStreamConstraints[] }).cameraCalls.at(-1));
+    // The full-size picture from the back camera, asked to autofocus.
+    expect(last?.video).toEqual({ facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } });
     expect(await page.evaluate(() => (window as unknown as { focusAsked: unknown }).focusAsked)).toEqual({
       advanced: [{ focusMode: 'continuous' }],
     });
@@ -129,7 +124,7 @@ test.describe('QR reader camera', () => {
     await page.getByTestId('reader-camera-close').click();
     await expect(page.getByTestId('reader-camera-view')).toHaveCount(0);
     await expect(page.getByTestId('reader-dropzone')).toBeVisible();
-    expect(await page.evaluate(() => (window as unknown as { cameraStopped?: number }).cameraStopped)).toBeGreaterThanOrEqual(2);
+    expect(await page.evaluate(() => (window as unknown as { cameraStopped?: number }).cameraStopped)).toBeGreaterThanOrEqual(1);
   });
 
   test('reads a small code in the middle of a large picture at full detail', async ({ page }) => {
@@ -141,14 +136,16 @@ test.describe('QR reader camera', () => {
     await expect(page.getByTestId('reader-results')).toContainText('table-12');
   });
 
-  test('offers the light where the camera has one', async ({ page }) => {
+  test('offers the light on the picture where the camera has one', async ({ page }) => {
     await fakeCameras(page, { picture: BLANK, torch: true });
     await page.goto('/');
     await page.getByTestId('reader-camera').click();
-    const light = page.getByTestId('reader-camera-light');
-    await expect(light).toHaveText('Light on');
+    const light = page.getByRole('button', { name: 'Light' });
+    await expect(light).toHaveAttribute('aria-pressed', 'false');
+    // Drawn over the camera picture, not in the row of buttons below it.
+    const [box, picture] = await Promise.all([light.boundingBox(), page.getByLabel('Camera picture').boundingBox()]);
+    expect(box!.y).toBeLessThan(picture!.y + picture!.height / 2);
     await light.click();
-    await expect(light).toHaveText('Light off');
     await expect(light).toHaveAttribute('aria-pressed', 'true');
     expect(await page.evaluate(() => (window as unknown as { focusAsked: unknown }).focusAsked)).toEqual({
       advanced: [{ torch: true }],
@@ -200,7 +197,7 @@ test.describe('QR reader camera', () => {
     await fakeCameras(page, { picture: BLANK });
     await page.goto('/');
     await page.getByTestId('reader-camera').click();
-    await expect(page.getByTestId('reader-camera-picker')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Stop camera' })).toBeVisible();
     await page.clock.fastForward(9_000);
     await expect(page.getByTestId('reader-camera-hint')).toHaveCount(0);
     await page.clock.fastForward(2_000);
